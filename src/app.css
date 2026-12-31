@@ -1,0 +1,251 @@
+/* CDS Hooks Card Service: only what this app needs beyond the shared system. */
+.about-list {
+  list-style: revert;
+  padding-inline-start: 1.25em;
+  display: grid;
+  gap: var(--space-1);
+}
+.measure {
+  max-inline-size: 72ch;
+}
+
+/* The page begins with the promise and with its price: how many cards that is */
+.intro {
+  display: grid;
+  gap: var(--space-4) var(--space-8);
+  align-items: end;
+}
+.intro h1 {
+  max-inline-size: 24ch;
+}
+.intro p {
+  color: var(--text-secondary);
+  max-inline-size: 62ch;
+}
+.figure {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  line-height: 1.35;
+}
+.figure strong {
+  min-inline-size: 2ch;
+  font: 600 2.75rem/1 var(--font-display);
+  color: var(--text-primary);
+}
+.figure span {
+  max-inline-size: 24ch;
+}
+.figure a .j-icon {
+  margin-inline-start: 0.25em;
+  vertical-align: -0.2em;
+}
+@media (min-width: 60rem) {
+  .intro {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .intro h1 {
+    max-inline-size: none;
+  }
+}
+
+/* The record: chart, order and advice. The card always has the order in sight */
+.record {
+  display: grid;
+  gap: var(--space-4);
+}
+.record__body {
+  display: grid;
+  gap: var(--space-5) var(--space-6);
+}
+.chart,
+.order,
+.advice-place {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+  min-inline-size: 0;
+}
+.order:focus-visible,
+.advice:focus-visible {
+  outline-offset: 6px;
+}
+.order,
+.advice-place {
+  border-block-start: 1px solid var(--border-subtle);
+  padding-block-start: var(--space-5);
+}
+.advice-place[data-empty] {
+  border: 1.5px dashed var(--border-decorative);
+  border-radius: var(--radius-card);
+  padding: var(--space-4);
+  align-self: start;
+  min-block-size: 6rem;
+}
+@media (min-width: 48rem) {
+  .record__body {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .chart {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .chart > :not(.facts) {
+    grid-column: 1 / -1;
+  }
+}
+@media (min-width: 72rem) {
+  .record__body {
+    grid-template-columns: 16rem minmax(0, 1fr) minmax(0, 1.15fr);
+  }
+  .chart {
+    grid-column: 1;
+    grid-template-columns: minmax(0, 1fr);
+    border-inline-end: 1px solid var(--border-subtle);
+    padding-inline-end: var(--space-5);
+  }
+  .order,
+  .advice-place:not([data-empty]) {
+    border: 0;
+    padding: 0;
+  }
+}
+
+.facts {
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+}
+.facts h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  font-size: var(--step--1);
+  color: var(--text-secondary);
+}
+.facts ul {
+  display: grid;
+  gap: var(--space-2);
+}
+.facts li {
+  display: grid;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.advice {
+  display: grid;
+  gap: var(--space-3);
+}
+/* On a colored card a label needs a ground of its own, or it seems to be indented */
+.advice .j-badge {
+  justify-self: start;
+  background: var(--surface-raised);
+}
+.chart .advice {
+  padding: var(--space-4);
+}
+.advice h3 {
+  font-size: 1.1875rem;
+}
+/* Both answers have the same weight. The card is advice, and the clinician decides */
+.answers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: var(--space-2);
+}
+.reasons {
+  display: grid;
+  gap: var(--space-2);
+}
+.reasons legend {
+  font-weight: 600;
+  margin-block-end: var(--space-2);
+}
+.reasons [data-variant='quiet'] {
+  justify-self: start;
+}
+/* Most answers take a few milliseconds. Words that flash for one frame help nobody */
+.waits {
+  animation: waits 0s 0.15s both;
+}
+@keyframes waits {
+  from {
+    visibility: hidden;
+  }
+  to {
+    visibility: visible;
+  }
+}
+
+/* Traffic for engineers, and a control for the demo. Both stand outside of the record */
+.strip {
+  padding-block: 0.25rem;
+}
+/* Falls as one piece into the next line */
+.strip summary .small {
+  display: inline-block;
+}
+.strip .j-more {
+  border: 0;
+}
+.exchange {
+  display: grid;
+  gap: var(--space-2);
+  border-block-start: 1px solid var(--border-subtle);
+  padding-block-start: var(--space-4);
+}
+.wires {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+}
+.wire {
+  min-inline-size: 0;
+  display: grid;
+  gap: var(--space-1);
+  align-content: start;
+}
+.wire h4 {
+  margin: 0;
+  color: var(--text-secondary);
+}
+.wire pre {
+  margin: 0;
+  max-block-size: 20rem;
+  overflow: auto;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  font: 0.8125rem/1.5 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.exchange code {
+  font: 0.8125rem/1.5 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.control {
+  display: grid;
+  gap: var(--space-2);
+  border: 1.5px dashed var(--border-structural);
+  border-radius: var(--radius-card);
+  padding: var(--space-4);
+}
+.control .j-choices {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.rules {
+  display: grid;
+  gap: var(--space-5) var(--space-8);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+}
+.rule {
+  border-block-start: 1px solid var(--border-subtle);
+  padding-block-start: var(--space-4);
+}
+.rule .j-facts {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+}
