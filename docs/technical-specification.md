@@ -1,6 +1,6 @@
 # Technical specification: CDS Hooks Card Service
 
-A prototype on made-up data. Not for clinical use.
+Version 0.1.0. A prototype on made-up data. Not for clinical use.
 
 Status: built, version 0.1.0. December 31, 2026.
 
