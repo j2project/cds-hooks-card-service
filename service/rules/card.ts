@@ -59,7 +59,7 @@ const HOME = 'https://github.com/j2project/cds-hooks-card-service';
 export const notChecked = (which: string, look: string): Advice => ({
   indicator: 'info',
   summary: 'Not checked: no code we know',
-  detail: `${which} couldn’t be compared. ${look}`,
+  detail: `${which} couldn’t be compared. Please look yourself whether ${look}.`,
 });
 
 /** The shape of the standard. A card with a suggestion also has to say how many may be chosen. */

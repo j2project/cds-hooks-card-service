@@ -2,23 +2,34 @@ import { ingredientName } from '../ingredients';
 import type { Asked, FhirRecord, Medicine } from '../shape';
 import { notChecked } from './card';
 import type { Advice, Rule } from './card';
-import { capital, dayIn, ingredientsIn, isOrder, listed, nameOfMedicine } from './words';
+import {
+  asItStands,
+  capital,
+  dayIn,
+  ingredientsIn,
+  isOrder,
+  listed,
+  nameOfMedicine,
+} from './words';
 
 const medicines = (list: readonly FhirRecord[]) =>
   list.filter((r) => r.resourceType === 'MedicationRequest').filter(isOrder);
+
+/** These say plainly that the medicine isn’t on the active list. Any other word but “active” is unclear. */
+const NOT_ACTIVE: readonly string[] = ['on-hold', 'draft'];
+const isUnclear = (m: Medicine) => m.status !== 'active' && !NOT_ACTIVE.includes(m.status);
+
+const ingredients = (m: Medicine) => ingredientsIn(m.medicationCodeableConcept) ?? [];
+const noCode = (m: Medicine) => ingredients(m).length === 0;
+const share = (a: Medicine, b: Medicine) => ingredients(a).some((i) => ingredients(b).includes(i));
 
 const onFile = (m: Medicine) =>
   `${nameOfMedicine(m)}${m.authoredOn ? `, ordered ${dayIn(m.authoredOn)}` : ''}`;
 
 function compare(order: Medicine, active: readonly Medicine[]): Advice | null {
-  const mine = ingredientsIn(order.medicationCodeableConcept) ?? [];
+  const mine = ingredients(order);
   const others = active
-    .map((record) => ({
-      record,
-      shared: (ingredientsIn(record.medicationCodeableConcept) ?? []).filter((i) =>
-        mine.includes(i),
-      ),
-    }))
+    .map((record) => ({ record, shared: ingredients(record).filter((i) => mine.includes(i)) }))
     .filter((a) => a.shared.length > 0);
   const [first] = others;
   if (!first) return null;
@@ -32,26 +43,42 @@ function compare(order: Medicine, active: readonly Medicine[]): Advice | null {
   };
 }
 
+const unclear = (m: Medicine) =>
+  `the medicine ${nameOfMedicine(m)}, with the status ${asItStands(m.status)},`;
+/** The same ingredient, but nobody can tell whether it’s still active. */
+function unclearStatus(same: readonly Medicine[], orders: number): Advice {
+  const one = same.length === 1;
+  return {
+    indicator: 'info',
+    summary: 'Not checked: no clear status',
+    detail: `${capital(listed(same.map(unclear)))} ${one ? 'has' : 'have'} the same ingredient as ${orders === 1 ? 'this order' : 'an order here'}. Please look yourself whether ${one ? 'it’s' : 'they’re'} still active.`,
+  };
+}
+
 function decide({ orders, records }: Asked): readonly Advice[] {
   const wanted = medicines(orders);
-  // An order that is signed again isn’t a second one.
-  const again = new Set(wanted.flatMap((m) => m.id ?? []));
-  const active = medicines(records)
-    .filter((m) => m.status === 'active')
-    .filter((m) => m.id === undefined || !again.has(m.id));
+  // Signed again, changed or stopped with this same signature: what is on file now isn’t a second one.
+  const changed = new Set(
+    orders.flatMap((r) => (r.resourceType === 'MedicationRequest' ? (r.id ?? []) : [])),
+  );
+  const others = medicines(records).filter((m) => m.id === undefined || !changed.has(m.id));
+  const active = others.filter((m) => m.status === 'active');
+  const strange = others.filter(isUnclear);
   // Without anything to compare, the answer is certain, and nothing needs to be said.
-  if (wanted.length === 0 || active.length === 0) return [];
+  if (wanted.length === 0 || active.length + strange.length === 0) return [];
 
-  const advice = wanted.flatMap((order) => compare(order, active) ?? []);
-  const noCode = (m: Medicine) => !ingredientsIn(m.medicationCodeableConcept);
   const unknown = [
     ...wanted.filter(noCode).map((m) => `the order ${nameOfMedicine(m)}`),
     ...active.filter(noCode).map((m) => `the active medicine ${nameOfMedicine(m)}`),
+    ...strange.filter(noCode).map(unclear),
   ];
-  if (unknown.length === 0) return advice;
+  const same = strange.filter((m) => wanted.some((order) => share(order, m)));
   return [
-    ...advice,
-    notChecked(capital(listed(unknown)), 'Please look yourself whether something is there twice.'),
+    ...wanted.flatMap((order) => compare(order, active) ?? []),
+    ...(unknown.length > 0
+      ? [notChecked(capital(listed(unknown)), 'something is there twice')]
+      : []),
+    ...(same.length > 0 ? [unclearStatus(same, wanted.length)] : []),
   ];
 }
 

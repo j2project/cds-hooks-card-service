@@ -31,11 +31,12 @@ export interface Figures {
 export function madeUpAnswer(card: Card, dice: number): Report | null {
   const suggestion = card.suggestions?.[0]?.uuid;
   if (!canAnswer(card) || suggestion === undefined || dice >= 84) return null;
-  if (dice < 34) return { card: card.uuid, outcome: 'accepted', suggestion };
+  const at = new Date().toISOString();
+  if (dice < 34) return { card: card.uuid, at, outcome: 'accepted', suggestion };
   const reasons = card.overrideReasons ?? [];
   // The first reasons come up more often than the last, the way they do in a list.
   const reason = reasons[Math.floor(((dice - 34) / 50) ** 2 * reasons.length)] ?? null;
-  return { card: card.uuid, outcome: 'overridden', reason };
+  return { card: card.uuid, at, outcome: 'overridden', reason };
 }
 
 const AT_ONCE = 10;

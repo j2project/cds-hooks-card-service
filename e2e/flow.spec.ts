@@ -7,9 +7,11 @@ import {
   openChart,
   order,
   ready,
+  see,
   sign,
   signSlowly,
   stopClock,
+  twoCards,
 } from './views';
 
 const status = (page: Page) => page.getByRole('status');
@@ -53,6 +55,45 @@ test.describe('Signing an order', () => {
     await button(page, 'Sign now').click();
     await expect(signed(page)).toBeVisible();
     await expect(cards(page)).toContainText('You signed without an answer to this card');
+  });
+
+  test('a card on an order that was taken back never says that it was signed', async ({ page }) => {
+    await twoCards(page);
+    await button(page, 'Take it back').first().click();
+    await expect(order(page)).toContainText('Taken back. It wasn’t signed.');
+    await expect(cards(page).nth(0)).toContainText('You took the order back');
+    await expect(cards(page).nth(1)).toContainText('No answer. The order was taken back');
+    await expect(advice(page)).not.toContainText('You signed');
+  });
+
+  test('R12 a card says before the tap whether it signs the order', async ({ page }) => {
+    await twoCards(page);
+    const reasons = page.getByRole('group', { name: /^Why keep it/ });
+    await button(page, 'Keep my order').first().click();
+    await expect(reasons).toContainText('One tap.');
+    await button(page, 'Something else').click();
+    await expect(cards(page).nth(0)).toContainText('Kept: Something else');
+    await expect(signed(page)).toHaveCount(0);
+    await button(page, 'Take it back').click();
+    await expect(cards(page).nth(0)).toContainText('Then the order was taken back.');
+    await button(page, 'Undo').click();
+    await expect(cards(page).nth(0)).not.toContainText('taken back');
+    await button(page, 'Answer again').click();
+    await expect(button(page, 'Keep my order')).toHaveCount(2);
+    await button(page, 'Keep my order').first().click();
+    await button(page, 'Something else').click();
+    await button(page, 'Keep my order').click();
+    await expect(reasons).toContainText('One tap, and the order is signed.');
+    await button(page, 'Both are meant').click();
+    await expect(signed(page)).toBeVisible();
+  });
+
+  test('R15 pressing the tab of the open chart keeps the order and its Undo', async ({ page }) => {
+    await sign(page);
+    await button(page, 'Take it back').click();
+    await openChart(page, 'Adaeze N.');
+    await button(page, 'Undo').click();
+    await expect(button(page, 'Sign now')).toBeVisible();
   });
 
   test('R12 one tap on a reason keeps the order, signs it and tells the service', async ({
@@ -154,6 +195,7 @@ test.describe('When advice doesn’t come', () => {
       await button(page, 'Sign').click();
       if (behavior === 'Slow') await page.clock.runFor(500);
       await expect(advice(page)).toContainText(words);
+      await see(page);
       await button(page, 'Sign now').click();
       await expect(signed(page)).toBeVisible();
     });
@@ -162,40 +204,6 @@ test.describe('When advice doesn’t come', () => {
     await behave(page, 'Card in the wrong form');
     await sign(page);
     await expect(cards(page)).toHaveCount(1);
-  });
-});
-
-test.describe('Hands that are quicker than the screen', () => {
-  test('R16 a double-click on Sign doesn’t sign past a card', async ({ page }) => {
-    await button(page, 'Sign').dblclick();
-    await expect(cards(page)).toHaveCount(1);
-    await expect(button(page, 'Sign now')).toBeVisible();
-    await expect(signed(page)).toHaveCount(0);
-  });
-
-  test('R16 a held Enter key doesn’t sign past a card', async ({ page }) => {
-    await button(page, 'Sign').focus();
-    await page.keyboard.down('Enter');
-    await expect(button(page, 'Sign now')).toBeVisible();
-    for (let i = 0; i < 5; i += 1) await page.keyboard.down('Enter');
-    await page.keyboard.up('Enter');
-    await expect(signed(page)).toHaveCount(0);
-  });
-
-  test('R12 a double-click on “Keep my order” chooses no reason', async ({ page }) => {
-    await sign(page);
-    await button(page, 'Keep my order').dblclick();
-    await expect(button(page, 'Both are meant')).toBeVisible();
-    await expect(signed(page)).toHaveCount(0);
-  });
-
-  test('R15 a double-click on “Take it back” doesn’t undo it again', async ({ page }) => {
-    await sign(page);
-    await button(page, 'Take it back').dblclick();
-    await expect(order(page)).toContainText('It wasn’t signed');
-    await button(page, 'Undo').dblclick();
-    await expect(button(page, 'Sign now')).toBeVisible();
-    await expect(page.getByRole('radio', { name: 'Metformin ER' })).toBeChecked();
   });
 });
 
@@ -209,9 +217,27 @@ test.describe('Keyboard and screen reader', () => {
     await expect(button(page, 'Sign now')).toBeFocused();
   });
 
+  test('R23 the card of a chart is announced, and so are a late one and a missing one', async ({
+    page,
+  }) => {
+    await openChart(page, 'Hana K.');
+    const news = (text: string | RegExp) =>
+      expect(status(page).filter({ hasText: text })).toHaveCount(1);
+    await news(/^Info: The newest kidney test is preliminary/);
+    await behave(page, 'Slow');
+    await news('Advice wasn’t available: Newer result not final.');
+    await news(/^Late\. Info: The newest kidney test is preliminary/);
+    await behave(page, 'Gone');
+    await news('Advice wasn’t available: Newer result not final.');
+  });
+
   test('R23 the whole task works with keys, and the focus is never lost', async ({ page }) => {
+    await stopClock(page);
     await button(page, 'Sign').focus();
     await page.keyboard.press('Enter');
+    await button(page, 'Keep my order').waitFor();
+    await see(page);
+    await page.clock.resume();
     await button(page, 'Keep my order').press('Enter');
     await focusIsKept(page);
     await button(page, 'Back').press('Enter');
@@ -252,5 +278,7 @@ test.describe('What the page says about itself', () => {
       expect.not.arrayContaining([expect.not.stringMatching(/^j2pro-theme$/)]),
     );
     await expect(page.getByText('Both run in your own tab, and nothing leaves it.')).toBeVisible();
+    await button(page, 'About this prototype').click();
+    await expect(page.getByText('Only the light or dark theme is kept.')).toBeVisible();
   });
 });

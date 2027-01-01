@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Check } from '../src/client';
 import { heard, ignoredIn, startAsking } from '../src/desk';
-import { desk, holdTheClock, pass, settle, suggestionOf, until } from './desk';
+import { desk, holdTheClock, pass, see, settle, suggestionOf, until } from './desk';
 
 holdTheClock();
 
@@ -23,6 +23,7 @@ describe('signing', () => {
     const d = await desk('adaeze-n');
     d.system.sign();
     await d.is('open');
+    see();
     const [shown] = d.cards();
     expect(shown?.card.summary).toContain('Metformin is already on the active list');
     expect(d.system.state().news.text).toMatch(/^Warning: Metformin .+ The order can be signed\.$/);
@@ -41,6 +42,7 @@ describe('signing', () => {
     const d = await desk('tomas-r');
     d.system.sign();
     await d.is('open');
+    see();
     expect(d.cards()[0]?.card.indicator).toBe('critical');
     d.system.sign();
     expect(d.now().is).toBe('signed');
@@ -57,6 +59,7 @@ describe('signing', () => {
     d.system.writeAnother();
     d.system.sign();
     await d.is('open');
+    see();
     expect(d.cards()[0]?.card.summary).toBe(
       'Amoxicillin is already on the active list, ordered December 31, 2026',
     );
@@ -69,6 +72,7 @@ describe('R15 a suggestion', () => {
     const before = d.system.chart().medicines;
     d.system.sign();
     await d.is('open');
+    see();
     const card = d.cards()[0]?.card;
     d.system.takeBack(card?.uuid ?? '', suggestionOf(card));
     expect(d.now().is).toBe('takenBack');
@@ -85,6 +89,7 @@ describe('R15 a suggestion', () => {
     const d = await desk('adaeze-n');
     d.system.sign();
     await d.is('open');
+    see();
     const card = d.cards()[0]?.card;
     d.system.takeBack(card?.uuid ?? '', suggestionOf(card));
     d.system.open('noor-s');
@@ -98,6 +103,7 @@ describe('R15 a suggestion', () => {
     const d = await desk('adaeze-n');
     d.system.sign();
     await d.is('open');
+    see();
     const same = d.now();
     d.system.takeBack(d.cards()[0]?.card.uuid ?? '', 'another');
     d.system.takeBack('constructor', 'another');
@@ -130,6 +136,7 @@ describe('R14 when advice doesn’t come', () => {
     const d = await desk('adaeze-n', 'slow');
     d.system.sign();
     pass(500);
+    see();
     d.system.sign();
     const signed = d.now();
     expect(signed.is).toBe('signed');
@@ -194,6 +201,7 @@ describe('R14 when advice doesn’t come', () => {
     });
     d.system.sign();
     await d.is('open');
+    see();
     d.system.keep(d.cards()[0]?.card.uuid ?? '', null);
     await until(() => d.system.state().traffic.exchanges.length === 3, 'the reason is on its way');
     expect(d.system.state().told).toBe('sending');
@@ -209,6 +217,7 @@ describe('R14 when advice doesn’t come', () => {
     const d = await desk('adaeze-n', 'refuses');
     d.system.sign();
     await d.is('open');
+    see();
     expect(d.missing()).toEqual(['recorded-allergy']);
     expect(d.cards()).toHaveLength(1);
     const statuses = d.system
@@ -224,6 +233,7 @@ describe('R14 when advice doesn’t come', () => {
     ['400', () => new Response('{}', { status: 400 })],
     ['401', () => new Response('{}', { status: 401 })],
     ['500', () => new Response('no JSON', { status: 500 })],
+    ['500, whatever stands in it', () => Response.json({ cards: [] }, { status: 500 })],
     ['an answer that isn’t JSON', () => new Response('<html>')],
     ['an answer without cards', () => Response.json({ advice: [] })],
   ])('says at once that advice is missing after %s', async (_, answer) => {
@@ -236,6 +246,7 @@ describe('R14 when advice doesn’t come', () => {
     broken = true;
     d.system.sign();
     await d.is('open');
+    see();
     expect(d.missing()).toHaveLength(2);
     d.system.sign();
     expect(d.now().is).toBe('signed');
@@ -245,6 +256,7 @@ describe('R14 when advice doesn’t come', () => {
     const d = await desk('adaeze-n', 'gone');
     d.system.sign();
     await d.is('open');
+    see();
     expect(d.missing()).toHaveLength(2);
     d.system.sign();
     expect(d.now().is).toBe('signed');
@@ -257,9 +269,11 @@ describe('R14 when advice doesn’t come', () => {
     );
     e.system.sign();
     await e.is('open');
+    see();
     broken = true;
     e.system.keep(e.cards()[0]?.card.uuid ?? '', null);
     await until(() => e.system.state().told === 'lost', 'the reason is lost');
+    expect(e.system.state().news.text).toMatch(/^Your answer didn’t reach the service\./);
     expect(e.now().is).toBe('signed');
   });
 });

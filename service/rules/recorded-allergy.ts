@@ -2,7 +2,16 @@ import { ingredientName } from '../ingredients';
 import type { Allergy, Asked, Concept, Medicine } from '../shape';
 import { notChecked } from './card';
 import type { Advice, Rule } from './card';
-import { capital, ingredientsIn, isOrder, listed, nameIn, nameOfMedicine } from './words';
+import {
+  asItStands,
+  capital,
+  ingredientsIn,
+  isOrder,
+  listed,
+  nameIn,
+  nameOfMedicine,
+  plain,
+} from './words';
 
 const CLINICAL = 'http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical';
 const VERIFICATION = 'http://terminology.hl7.org/CodeSystem/allergyintolerance-verification';
@@ -25,26 +34,54 @@ const ruledOut = (a: Allergy) =>
   has(a.verificationStatus, VERIFICATION, ['refuted', 'entered-in-error']) ||
   has(a.clinicalStatus, CLINICAL, ['inactive', 'resolved']);
 
+/** What stands there in words or as a code. Null: nothing does. */
+const statusIn = (concept: Concept | undefined): string | null =>
+  [concept?.text, ...(concept?.coding ?? []).flatMap((c) => [c.display, c.code])].find(
+    (s) => plain(s ?? '') !== '',
+  ) ?? null;
+
 function howSure(a: Allergy): string {
   if (has(a.verificationStatus, VERIFICATION, ['confirmed'])) return 'marked as confirmed';
   if (has(a.verificationStatus, VERIFICATION, ['unconfirmed'])) return 'marked as not confirmed';
-  return 'and doesn’t say whether it was confirmed';
+  const status = statusIn(a.verificationStatus);
+  return status === null
+    ? 'and doesn’t say whether it was confirmed'
+    : `marked as ${asItStands(status)}`;
 }
+/** Only a code can say that it’s over. In words alone, the person has to read it. */
+function stillThere(a: Allergy): string {
+  const status = statusIn(a.clinicalStatus);
+  return status === null || has(a.clinicalStatus, CLINICAL, ['active', 'recurrence', 'relapse'])
+    ? ''
+    : `, and its clinical status is ${asItStands(status)}`;
+}
+
+/** The record may hold either, and it doesn’t have to say which. */
+const kindOf = (a: Allergy) =>
+  a.type === 'allergy' || a.type === 'intolerance' ? a.type : 'allergy or intolerance';
 
 function compare(order: Medicine, allergies: readonly Allergy[]): Advice | null {
   const mine = ingredientsIn(order.medicationCodeableConcept) ?? [];
-  const hits = allergies
-    .map((record) => ({
-      record,
-      shared: (ingredientsIn(record.code) ?? []).filter((i) => mine.includes(i)),
-    }))
-    .filter((a) => a.shared.length > 0);
-  if (hits.length === 0) return null;
-  const names = [...new Set(hits.flatMap((h) => h.shared))].map(ingredientName);
+  const hits = allergies.filter((a) => ingredientsIn(a.code)?.some((i) => mine.includes(i)));
+  const [first] = hits;
+  if (!first) return null;
+  const named = [...new Set(hits.flatMap((a) => ingredientsIn(a.code) ?? []))];
+  const inOrder = named.filter((i) => mine.includes(i)).map(ingredientName);
+  // A record of a combination doesn’t say which part of it was the trouble.
+  const others = named.filter((i) => !mine.includes(i)).map(ingredientName);
+  const kinds = new Set(hits.map(kindOf));
+  const kind = kinds.size === 1 ? kindOf(first) : 'allergy or intolerance';
+  const one = hits.length === 1;
   return {
     indicator: 'critical',
-    summary: `An allergy to ${listed(names)} is on file`,
-    detail: `This order, ${nameOfMedicine(order)}, contains it. The record says ${listed(hits.map((h) => `${nameIn(h.record.code)}, ${howSure(h.record)}`))}.`,
+    summary: `${one ? `An ${kind} record names` : `${capital(kind)} records name`} ${listed(inOrder)}`,
+    detail: [
+      `This order, ${nameOfMedicine(order)}, contains ${inOrder.length === 1 ? 'it' : 'them'}.`,
+      `The record says ${listed(hits.map((a) => `${nameIn(a.code)}, ${howSure(a)}${stillThere(a)}`))}.`,
+      ...(others.length > 0
+        ? [`${one ? 'It also names' : 'They also name'} ${listed(others)}, not in this order.`]
+        : []),
+    ].join(' '),
     orderId: order.id,
   };
 }
@@ -62,13 +99,12 @@ function decide({ orders, records }: Asked): readonly Advice[] {
     ...wanted
       .filter((m) => !ingredientsIn(m.medicationCodeableConcept))
       .map((m) => `the order ${nameOfMedicine(m)}`),
-    ...allergies.filter((a) => !ingredientsIn(a.code)).map((a) => `the allergy ${nameIn(a.code)}`),
+    ...allergies
+      .filter((a) => !ingredientsIn(a.code))
+      .map((a) => `the ${kindOf(a)} ${nameIn(a.code)}`),
   ];
   if (unknown.length === 0) return advice;
-  return [
-    ...advice,
-    notChecked(capital(listed(unknown)), 'Please look yourself whether they go together.'),
-  ];
+  return [...advice, notChecked(capital(listed(unknown)), 'they go together')];
 }
 
 export const recordedAllergy: Rule = {
@@ -76,7 +112,7 @@ export const recordedAllergy: Rule = {
   hook: 'order-sign',
   title: 'Recorded allergy',
   description:
-    'Says so when an allergy to an ingredient of the order is on file and not ruled out. An example, not medical guidance.',
+    'Says so when an allergy or intolerance record names an ingredient of the order and isn’t ruled out. An example, not medical guidance.',
   needs: {
     key: 'allergies',
     query: 'AllergyIntolerance?patient={{context.patientId}}',
@@ -85,7 +121,7 @@ export const recordedAllergy: Rule = {
   },
   reasons: {
     'took-it-since': 'The patient has had it since, without trouble',
-    'record-wrong': 'The allergy record is wrong or out of date',
+    'record-wrong': 'The record is wrong or out of date',
     'benefit-greater': 'I know about it, and the benefit is greater',
     other: 'Something else',
   },

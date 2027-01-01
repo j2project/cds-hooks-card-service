@@ -1,14 +1,16 @@
 import type { ReactNode } from 'react';
+import { LOST } from '../record-system';
 import type { RecordSystem, State } from '../record-system';
 import { nameOf } from '../records';
 import { Button, Choices, Heading, Note } from '../system';
+import { pressBegan } from './press';
 
 /** What the reason became. It says “arrived” only after the service has said so. */
 const TOLD: Record<State['told'], string | null> = {
   nothing: null,
   sending: 'Your answer is on its way to the service.',
   sent: 'Your answer went back to the service.',
-  lost: 'Your answer didn’t reach the service. The order is signed all the same.',
+  lost: LOST,
 };
 
 export function OrderPanel({
@@ -83,6 +85,7 @@ export function OrderPanel({
       <div className="row">
         <Button
           key="sign"
+          data-own-time
           variant="primary"
           icon="edit"
           tip={
@@ -95,7 +98,7 @@ export function OrderPanel({
           onKeyDown={(e) => {
             if (e.repeat) e.preventDefault();
           }}
-          onClick={() => system.sign()}
+          onClick={() => system.sign(pressBegan())}
         >
           {desk.is === 'open' ? 'Sign now' : 'Sign'}
         </Button>

@@ -2,6 +2,8 @@ import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import { RXNORM } from '../service/ingredients';
 import { createService } from '../service/handler';
 import type { Settings } from '../service/handler';
+import { findRule } from '../service/rules';
+import { readRequest } from '../service/shape';
 
 /** A made-up record system with a key that is new for each test run. */
 export const ADDRESS = 'https://cards.example';
@@ -13,7 +15,7 @@ export const publicKey = { ...(await exportJWK(pair.publicKey)), kid: 'one' };
 
 export interface Signing {
   issuer?: string;
-  audience?: string;
+  audience?: string | string[];
   /** Seconds from now. */
   issued?: number;
   ends?: number;
@@ -89,6 +91,7 @@ const status = (kind: string, code: string) => ({
 export const allergy = (code: object, verification = 'confirmed', change: object = {}) => ({
   resourceType: 'AllergyIntolerance',
   id: 'allergy-1',
+  type: 'allergy',
   clinicalStatus: status('clinical', 'active'),
   verificationStatus: status('verification', verification),
   code,
@@ -123,6 +126,15 @@ export const viewing = (prefetch: object) => ({
   context: { userId: 'Practitioner/1', patientId: P },
   prefetch,
 });
+
+/** Runs one rule the way the service does: first the shape, then the rule. */
+export function advice(id: string, body: unknown) {
+  const rule = findRule(id);
+  if (!rule) throw new Error(`no rule ${id}`);
+  const read = readRequest(rule, body);
+  if (read.is === 'refused') throw new Error(read.why);
+  return rule.decide(read.value);
+}
 
 /** One example of a right request for each service, with a card, and with nothing on file. */
 export const EXAMPLES = [

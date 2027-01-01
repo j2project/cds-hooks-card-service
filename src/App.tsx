@@ -95,7 +95,7 @@ export function App() {
         'Plain code finds the matches. No AI model is running.',
         'The service runs in this tab. No request leaves the page.',
         'An empty answer means that a rule didn’t apply. It doesn’t mean that an order is safe.',
-        'Nothing is saved. Reloading the page starts again.',
+        'Only the light or dark theme is kept. Reloading the page starts everything else again.',
       ]}
       caseStudy={false}
     >

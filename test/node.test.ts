@@ -157,7 +157,8 @@ describe('over HTTP', () => {
     expect(card?.summary).toContain('Metformin is already on the active list');
     expect(seen.map((e) => e.came.is)).toEqual(['nothing', 'answer']);
     const reason = card?.overrideReasons?.[0] ?? null;
-    const report = { card: card?.uuid ?? '', outcome: 'overridden', reason } as const;
+    const at = new Date().toISOString();
+    const report = { card: card?.uuid ?? '', at, outcome: 'overridden', reason } as const;
     expect(await client.report(service.id, [report], send)).toBe(true);
     expect(counts()[service.id]).toMatchObject({
       asked: 1,

@@ -38,10 +38,12 @@ export function createSenderCheck(senders: readonly Sender[], now: () => Date): 
         requiredClaims: ['exp', 'iat', 'jti'],
       });
 
+      // A signature for two services could be used at the second one by whoever runs the first.
+      if ([payload.aud].flat().length !== 1) return false;
       const { exp = 0, iat = 0, jti } = payload;
       const second = now().getTime() / 1000;
-      // The second half catches a signature that claims to have been made in the future.
-      if (exp - iat > LONGEST || exp - second > LONGEST + AHEAD) return false;
+      // From the future, or for too long. Together they also keep the end close.
+      if (iat > second + AHEAD || exp - iat > LONGEST) return false;
       if (typeof jti !== 'string' || jti === '' || jti.length > 200) return false;
       if (!protectedHeader.kid) return false;
 

@@ -6,9 +6,11 @@ import type { Check, Report } from './client';
  * A step that isn’t allowed gives back the same desk, so a screen can never claim something that didn’t happen.
  */
 export type Checks = Readonly<Record<string, Check>>;
-export type Answer =
+/** Each one has its own time. The service hears about it later, and wants to know when it was given. */
+export type Answer = { readonly at: string } & (
   | { readonly is: 'kept'; readonly reason: Reason | null }
-  | { readonly is: 'accepted'; readonly suggestion: string };
+  | { readonly is: 'accepted'; readonly suggestion: string }
+);
 type Answers = Readonly<Record<string, Answer>>;
 
 export type Desk =
@@ -18,6 +20,9 @@ export type Desk =
   | { readonly is: 'open'; readonly checks: Checks; readonly answers: Answers }
   | { readonly is: 'takenBack'; readonly checks: Checks; readonly answers: Answers }
   | { readonly is: 'signed'; readonly checks: Checks; readonly answers: Answers };
+
+/** The states in which something stands beside the order. */
+export type Beside = Extract<Desk, { readonly answers: Answers }>;
 
 export interface Shown {
   readonly service: string;
@@ -71,21 +76,37 @@ export function heard(desk: Desk, service: string, check: Check): Desk {
 const unanswered = (checks: Checks, answers: Answers) =>
   cardsIn(checks).filter((s) => canAnswer(s.card) && !Object.hasOwn(answers, s.card.uuid));
 
+/** What the last line of a card may say. It follows the order: nothing here can call a taken back order signed. */
+export type Standing =
+  | { readonly is: 'open'; readonly last: boolean }
+  | { readonly is: 'kept'; readonly reason: Reason | null; readonly order: Beside['is'] }
+  | { readonly is: 'accepted' }
+  | { readonly is: 'unanswered'; readonly order: Exclude<Beside['is'], 'open'> };
+
+export function standingOf(desk: Beside, card: Card): Standing {
+  const answer = Object.hasOwn(desk.answers, card.uuid) ? desk.answers[card.uuid] : undefined;
+  if (answer?.is === 'accepted') return { is: 'accepted' };
+  if (answer) return { is: 'kept', reason: answer.reason, order: desk.is };
+  return desk.is === 'open'
+    ? { is: 'open', last: unanswered(desk.checks, desk.answers).length === 1 }
+    : { is: 'unanswered', order: desk.is };
+}
+
 /** Keeps the order against one card. With the last open card, the order is signed. */
-export function keep(desk: Desk, card: string, reason: Reason | null): Desk {
+export function keep(desk: Desk, card: string, reason: Reason | null, at: string): Desk {
   if (desk.is !== 'open') return desk;
   if (!unanswered(desk.checks, desk.answers).some((s) => s.card.uuid === card)) return desk;
-  const answers: Answers = { ...desk.answers, [card]: { is: 'kept', reason } };
+  const answers: Answers = { ...desk.answers, [card]: { is: 'kept', reason, at } };
   const done = unanswered(desk.checks, answers).length === 0;
   return { is: done ? 'signed' : 'open', checks: desk.checks, answers };
 }
 
 /** Accepts the suggestion of one card. The order goes, and can come back. */
-export function takeBack(desk: Desk, card: string, suggestion: string): Desk {
+export function takeBack(desk: Desk, card: string, suggestion: string, at: string): Desk {
   if (desk.is !== 'open') return desk;
   const offer = unanswered(desk.checks, desk.answers).find((s) => s.card.uuid === card);
   if (!offer?.card.suggestions?.some((s) => s.uuid === suggestion)) return desk;
-  const answers: Answers = { ...desk.answers, [card]: { is: 'accepted', suggestion } };
+  const answers: Answers = { ...desk.answers, [card]: { is: 'accepted', suggestion, at } };
   return { is: 'takenBack', checks: desk.checks, answers };
 }
 
@@ -112,7 +133,10 @@ export const sign = (desk: Desk): Desk =>
 export const ignoredIn = (desk: Desk): number =>
   desk.is === 'signed' ? unanswered(desk.checks, desk.answers).length : 0;
 
-/** What each service is told. Each rule hears only about its own cards. */
+/**
+ * What each service is told. Each rule hears only about its own cards. “overridden” says that the person turned
+ * the card down. The order may still have changed or gone after that.
+ */
 export function reportsFrom(
   desk: Desk,
 ): readonly { service: string; reports: readonly Report[] }[] {
@@ -120,10 +144,11 @@ export function reportsFrom(
   const told = cardsIn(desk.checks).flatMap(({ service, card }) => {
     const answer = Object.hasOwn(desk.answers, card.uuid) ? desk.answers[card.uuid] : undefined;
     if (!answer) return [];
+    const { at } = answer;
     const report: Report =
       answer.is === 'accepted'
-        ? { card: card.uuid, outcome: 'accepted', suggestion: answer.suggestion }
-        : { card: card.uuid, outcome: 'overridden', reason: answer.reason };
+        ? { card: card.uuid, at, outcome: 'accepted', suggestion: answer.suggestion }
+        : { card: card.uuid, at, outcome: 'overridden', reason: answer.reason };
     return [{ service, report }];
   });
   return [...new Set(told.map((t) => t.service))].map((service) => ({

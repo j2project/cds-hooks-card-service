@@ -7,35 +7,13 @@ import {
   ingredientName,
   ingredientsOf,
 } from '../service/ingredients';
-import { findRule } from '../service/rules';
 import { dayIn, listed, plain } from '../service/rules/words';
-import { readRequest } from '../service/shape';
-import {
-  allergy,
-  clinical,
-  kidney,
-  list,
-  medicine,
-  order,
-  product,
-  signing,
-  viewing,
-} from './helpers';
+import { advice, allergy, clinical, list, medicine, order, product, signing } from './helpers';
 
-/** Runs one rule the way the service does: first the shape, then the rule. */
-function advice(id: string, body: unknown) {
-  const rule = findRule(id);
-  if (!rule) throw new Error(`no rule ${id}`);
-  const read = readRequest(rule, body);
-  if (read.is === 'refused') throw new Error(read.why);
-  return rule.decide(read.value);
-}
 const twice = (orders: object[], active: object[]) =>
   advice('same-medicine-twice', signing(orders, { medicines: list(...active) }));
 const onFile = (orders: object[], allergies: object[]) =>
   advice('recorded-allergy', signing(orders, { allergies: list(...allergies) }));
-const tests = (...records: object[]) =>
-  advice('newer-result-not-final', viewing({ kidneyTests: list(...records) }));
 
 const METFORMIN = product('861007', 'Metformin 500 mg');
 const METFORMIN_ER = product('860975', 'Metformin ER 500 mg');
@@ -72,10 +50,34 @@ describe('C1 the same medicine twice', () => {
     );
   });
 
-  it.each(['stopped', 'cancelled', 'completed', 'entered-in-error', 'on-hold', 'draft', 'unknown'])(
+  it.each(['stopped', 'cancelled', 'completed', 'entered-in-error', 'on-hold', 'draft'])(
     'doesn’t take a medicine that is “%s” for an active one',
     (status) => {
       expect(twice([order(METFORMIN)], [medicine(METFORMIN, { status })])).toEqual([]);
+      expect(twice([order(METFORMIN)], [medicine(NO_CODE, { status })])).toEqual([]);
+    },
+  );
+
+  it.each(['unknown', 'in-use'])(
+    'R26 says “Not checked” when the same medicine is there with the status “%s”',
+    (status) => {
+      const [card, ...rest] = twice([order(METFORMIN)], [medicine(METFORMIN_ER, { status })]);
+      expect(rest).toEqual([]);
+      expect(card).toEqual({
+        indicator: 'info',
+        summary: 'Not checked: no clear status',
+        detail: `The medicine “Metformin ER 500 mg”, with the status “${status}”, has the same ingredient as this order. Please look yourself whether it’s still active.`,
+      });
+      const two = [medicine(METFORMIN, { status }), medicine(METFORMIN_ER, { status })];
+      const [both] = twice([order(METFORMIN), order(LISINOPRIL, { id: 'order-2' })], two);
+      expect(both?.detail).toMatch(
+        /”, and the medicine .+”, have the same ingredient as an order here\. .+ whether they’re still active\.$/,
+      );
+      // Another ingredient is another medicine, whatever its status.
+      expect(twice([order(METFORMIN)], [medicine(LISINOPRIL, { status })])).toEqual([]);
+      const [noCode] = twice([order(METFORMIN)], [medicine(NO_CODE, { status })]);
+      expect(noCode?.summary).toBe('Not checked: no code we know');
+      expect(noCode?.detail).toContain('The medicine “Drops from home”, with the status “');
     },
   );
 
@@ -91,6 +93,11 @@ describe('C1 the same medicine twice', () => {
     const itself = medicine(METFORMIN, { id: 'order-1' });
     expect(twice([order(METFORMIN)], [itself])).toEqual([]);
     expect(twice([order(METFORMIN)], [itself, medicine(METFORMIN)])).toHaveLength(1);
+    // One signature can start the new one and stop the old one. Then the old one is on its way out.
+    const old = medicine(METFORMIN, { id: 'old' });
+    const stops = [order(METFORMIN_ER), medicine(METFORMIN, { id: 'old', status: 'stopped' })];
+    expect(twice(stops, [old])).toEqual([]);
+    expect(twice(stops, [old, medicine(METFORMIN)])).toHaveLength(1);
     // Without numbers nobody can tell that they’re the same order.
     const nameless = { id: undefined };
     expect(twice([order(METFORMIN, nameless)], [medicine(METFORMIN, nameless)])).toHaveLength(1);
@@ -132,7 +139,7 @@ describe('C2 a recorded allergy', () => {
     const [card] = onFile([order(AMOXICILLIN)], [allergy(product('723', 'Amoxicillin'))]);
     expect(card).toMatchObject({
       indicator: 'critical',
-      summary: 'An allergy to amoxicillin is on file',
+      summary: 'An allergy record names amoxicillin',
       detail:
         'This order, “Amoxicillin 500 mg”, contains it. The record says “Amoxicillin”, marked as confirmed.',
     });
@@ -142,6 +149,57 @@ describe('C2 a recorded allergy', () => {
     expect(onFile([order(AMOXICILLIN)], [silent])[0]?.detail).toContain(
       'doesn’t say whether it was confirmed',
     );
+  });
+
+  it('says what else the record names, because the allergy may be to that', () => {
+    const both = allergy(product('562508', 'Amoxicillin / clavulanate'));
+    const [card] = onFile([order(AMOXICILLIN)], [both]);
+    expect(card?.summary).toBe('An allergy record names amoxicillin');
+    expect(card?.detail).toContain('It also names clavulanate, not in this order.');
+    const more = [both, allergy(product('197885', 'Lisinopril with hydrochlorothiazide'))];
+    expect(onFile([order(AMOXICILLIN), order(LISINOPRIL)], more)).toHaveLength(2);
+    // The other way round there is nothing to add.
+    const [whole] = onFile([order(product('562508'))], [both]);
+    expect(whole?.summary).toBe('An allergy record names amoxicillin and clavulanate');
+    expect(whole?.detail).toContain('contains them. The record says');
+    expect(whole?.detail).not.toContain('also names');
+  });
+
+  it('calls an intolerance an intolerance, and doesn’t guess when the record doesn’t say', () => {
+    const kind = (...types: (string | undefined)[]) =>
+      onFile(
+        [order(AMOXICILLIN)],
+        types.map((type) => allergy(product('723'), 'confirmed', { type })),
+      )[0]?.summary;
+    expect(kind('intolerance')).toBe('An intolerance record names amoxicillin');
+    expect(kind(undefined)).toBe('An allergy or intolerance record names amoxicillin');
+    expect(kind('something')).toBe('An allergy or intolerance record names amoxicillin');
+    expect(kind('allergy', 'allergy')).toBe('Allergy records name amoxicillin');
+    expect(kind('allergy', 'intolerance')).toBe('Allergy or intolerance records name amoxicillin');
+    const [unknown] = onFile(
+      [order(AMOXICILLIN)],
+      [allergy(NO_CODE, 'confirmed', { type: 'intolerance' })],
+    );
+    expect(unknown?.detail).toContain('The intolerance “Drops from home” couldn’t be compared.');
+    const [silent] = onFile([order(AMOXICILLIN)], [allergy(NO_CODE, 'confirmed', { type: '' })]);
+    expect(silent?.detail).toContain('The allergy or intolerance “Drops from home”');
+  });
+
+  it('repeats a status it doesn’t know as it stands', () => {
+    const detail = (change: object) =>
+      onFile([order(AMOXICILLIN)], [allergy(product('723', 'Amoxicillin'), 'presumed', change)])[0]
+        ?.detail;
+    expect(detail({})).toContain('The record says “Amoxicillin”, marked as “presumed”.');
+    expect(detail({ verificationStatus: { text: 'Refuted' } })).toContain('marked as “Refuted”.');
+    expect(detail({ verificationStatus: { coding: [{ code: 'refuted' }] } })).toContain(
+      'marked as “refuted”.',
+    );
+    expect(detail({ verificationStatus: {} })).toContain('doesn’t say whether it was confirmed.');
+    expect(detail({ clinicalStatus: { text: 'Over since May' } })).toContain(
+      'marked as “presumed”, and its clinical status is “Over since May”.',
+    );
+    expect(detail({ clinicalStatus: undefined })).not.toContain('clinical status');
+    expect(detail({ clinicalStatus: clinical('recurrence') })).not.toContain('clinical status');
   });
 
   it('stays silent when the allergy is ruled out, over or a mistake', () => {
@@ -233,73 +291,6 @@ describe('R26 what couldn’t be checked', () => {
     const [card] = twice([order(METFORMIN)], many);
     expect(card?.detail).toContain('and 56 more');
     expect(card?.detail.length).toBeLessThan(600);
-  });
-});
-
-describe('C3 a newer result that isn’t final', () => {
-  it('names the day, and the last final one', () => {
-    const [card, ...rest] = tests(
-      kidney('final', '2026-10-05'),
-      kidney('preliminary', '2026-12-29'),
-      kidney('final', '2026-03-02'),
-    );
-    expect(rest).toEqual([]);
-    expect(card).toMatchObject({
-      indicator: 'info',
-      summary: 'The newest kidney test is preliminary, from December 29, 2026',
-    });
-    expect(card?.detail).toContain('The last final one is from October 5, 2026.');
-    expect(card?.orderId).toBeUndefined();
-  });
-
-  it('stays silent when a final one is newer, or there is none', () => {
-    expect(tests(kidney('preliminary', '2026-10-05'), kidney('final', '2026-12-29'))).toEqual([]);
-    expect(tests()).toEqual([]);
-  });
-
-  it.each(['final', 'amended', 'corrected'])('takes “%s” for final', (status) => {
-    expect(tests(kidney('preliminary', '2026-12-01'), kidney(status, '2026-12-02'))).toEqual([]);
-  });
-
-  it.each(['cancelled', 'entered-in-error', 'registered'])('skips one that is “%s”', (status) => {
-    expect(tests(kidney('final', '2026-10-05'), kidney(status, '2026-12-29'))).toEqual([]);
-    expect(
-      tests(kidney('preliminary', '2026-10-05'), kidney(status, '2026-12-29'))[0]?.summary,
-    ).toContain('October 5, 2026');
-  });
-
-  it('says so when the record doesn’t know', () => {
-    const [card] = tests(kidney('unknown', '2026-12-29'));
-    expect(card?.summary).toContain('doesn’t say whether the newest kidney test is final');
-    expect(card?.detail).toContain('No final one was sent along.');
-  });
-
-  it('counts the open one as newer when the dates can’t tell', () => {
-    expect(tests(kidney('final', '2026-12-29'), kidney('preliminary', '2026-12-29'))).toHaveLength(
-      1,
-    );
-    expect(tests(kidney('final', '2026-12-05'), kidney('preliminary', '2026-12'))).toHaveLength(1);
-    expect(tests(kidney('final', '2026-12-05'), kidney('preliminary', '2026'))).toHaveLength(1);
-    // The final one could be from the evening or from the morning. Nobody can tell.
-    const morning = kidney('preliminary', '2026-12-29T08:00:00Z');
-    expect(tests(kidney('final', '2026-12-29'), morning)).toHaveLength(1);
-    // With a time on both, the later one wins, also across time zones.
-    const early = kidney('preliminary', '2026-12-29T08:00:00-08:00');
-    expect(tests(early, kidney('final', '2026-12-29T15:59:00Z'))).toHaveLength(1);
-    expect(tests(early, kidney('final', '2026-12-29T16:01:00Z'))).toEqual([]);
-  });
-
-  it('says so when one has no date', () => {
-    const [card] = tests(kidney('preliminary', undefined), kidney('final', '2026-10-05'));
-    expect(card?.summary).toContain('one has no date');
-    expect(tests(kidney('final', undefined), kidney('final', '2026-10-05'))).toEqual([]);
-  });
-
-  it('reads the end of a period, and leaves out other tests', () => {
-    const period = { effectivePeriod: { start: '2026-12-01', end: '2026-12-20' } };
-    expect(tests(kidney('preliminary', undefined, period))[0]?.summary).toContain('December 20');
-    const other = { code: { coding: [{ system: 'https://codes.example', code: '2160-0' }] } };
-    expect(tests(kidney('preliminary', '2026-12-29', other))).toEqual([]);
   });
 });
 

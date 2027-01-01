@@ -63,6 +63,15 @@ describe('the signature', () => {
       expect(await status({ audience }), audience).toBe(401);
   });
 
+  it('R3 refuses a signature that names more than one receiver', async () => {
+    const right = `${ADDRESS}/cds-services/${id}`;
+    expect(await status({ audience: [right] })).toBe(200);
+    expect(await status({ audience: [right, `${ADDRESS}/cds-services/recorded-allergy`] })).toBe(
+      401,
+    );
+    expect(await status({ audience: ['https://elsewhere.example', right] })).toBe(401);
+  });
+
   it('R3 refuses one that is over, also by a second', async () => {
     expect(await status({ issued: -61, ends: -1 })).toBe(401);
     expect(await status({ issued: -60, ends: 0 })).toBe(401);
@@ -118,6 +127,15 @@ describe('the signature', () => {
     expect((await send(s, token)).status).toBe(401);
     const again = `Bearer ${await signature(id, { jti: 'once', ends: 90 })}`;
     expect((await send(s, again)).status).toBe(401);
+    // Two senders don’t know each other’s numbers, so one can’t use up a number of the other.
+    const second = 'https://second.example';
+    const both = service({
+      senders: [SENDER, second].map((name) => ({ name, keys: [publicKey] })),
+    });
+    for (const issuer of [SENDER, second]) {
+      const same = `Bearer ${await signature(id, { jti: 'once', issuer })}`;
+      expect((await send(both, same)).status, issuer).toBe(200);
+    }
     now = new Date(NOW.getTime() + 61_000);
     const later = `Bearer ${await signature(id, { jti: 'once', now })}`;
     expect((await send(s, later)).status).toBe(200);
@@ -142,6 +160,29 @@ describe('the signature', () => {
   it('R5 accepts a clock that is up to five seconds ahead, as a rounded second is', async () => {
     expect(await status({ issued: 1, ends: 301 })).toBe(200);
     expect(await status({ issued: 5, ends: 305 })).toBe(200);
+  });
+
+  it('R5 refuses a signature from the future, however short it lasts', async () => {
+    expect(await status({ issued: 5, ends: 60 })).toBe(200);
+    expect(await status({ issued: 6, ends: 60 })).toBe(401);
+    expect(await status({ issued: 200, ends: 260 })).toBe(401);
+    expect(await status({ issued: 2_300_000_000, ends: 60 })).toBe(401);
+  });
+
+  it('R5 refuses a start or an end that isn’t a number', async () => {
+    const second = Math.floor(NOW.getTime() / 1000);
+    const signed = (claims: object) =>
+      new SignJWT({ jti: crypto.randomUUID(), exp: second + 60, iat: second, ...claims })
+        .setProtectedHeader({ alg: 'ES384', kid: 'one' })
+        .setIssuer(SENDER)
+        .setAudience(`${ADDRESS}/cds-services/${id}`)
+        .sign(pair.privateKey);
+    expect((await send(service(), `Bearer ${await signed({})}`)).status).toBe(200);
+    for (const claims of [{ iat: 'now' }, { iat: `${second}` }, { iat: [] }, { exp: 'later' }])
+      expect(
+        (await send(service(), `Bearer ${await signed(claims)}`)).status,
+        JSON.stringify(claims),
+      ).toBe(401);
   });
 
   it('R27 takes keys from its settings, never from an address in the signature', async () => {

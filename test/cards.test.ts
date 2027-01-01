@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { readAnswer, safeLink } from '../src/answers';
 import { BEHAVIORS, withBehavior } from '../src/behavior';
 import type { Check, Send } from '../src/client';
-import { desk, holdTheClock, suggestionOf, until } from './desk';
+import { desk, holdTheClock, see, suggestionOf, until } from './desk';
 
 holdTheClock();
 
@@ -12,6 +12,7 @@ describe('R25 a card in the wrong form', () => {
     const d = await desk('adaeze-n', 'wrong');
     d.system.sign();
     await d.is('open');
+    see();
     expect(d.cards()).toHaveLength(1);
     expect(d.unreadable()).toBe(1);
     expect(d.system.state().news.text).toContain('One piece of advice couldn’t be shown.');
@@ -21,6 +22,7 @@ describe('R25 a card in the wrong form', () => {
     const d = await desk('noor-s', 'wrong');
     d.system.sign();
     await d.is('open');
+    see();
     expect(d.unreadable()).toBe(1);
     expect(d.cards()).toEqual([]);
   });
@@ -150,6 +152,7 @@ describe('two cards for one order', () => {
     const d = await desk('noor-s', 'normal', () => twoCards);
     d.system.sign();
     await d.is('open');
+    see();
     expect(d.cards().map((s) => s.card.summary)).toEqual(['Second', 'First']);
     const [first, second] = d.cards().map((s) => s.card.uuid);
     d.system.keep(first ?? '', null);
@@ -169,6 +172,7 @@ describe('two cards for one order', () => {
     const d = await desk('noor-s', 'normal', () => twoCards);
     d.system.sign();
     await d.is('open');
+    see();
     const [first, second] = d.cards().map((s) => s.card);
     d.system.takeBack(first?.uuid ?? '', suggestionOf(first));
     d.system.keep(second?.uuid ?? '', null);
@@ -196,6 +200,7 @@ describe('the demo control', () => {
     const d = await desk('adaeze-n');
     d.system.sign();
     await d.is('open');
+    see();
     d.system.setBehavior('gone');
     expect(d.now().is).toBe('writing');
     const gone = (): Check | undefined => d.system.state().chart['newer-result-not-final'];

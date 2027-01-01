@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { MouseEvent } from 'react';
 import { PATIENTS } from '../data/patients';
-import { cardsIn, missingIn, unreadableIn } from '../desk';
+import { cardsIn } from '../desk';
 import type { RecordSystem } from '../record-system';
 import { TabPanel, Tabs, useAnnounce, useKeepFocus } from '../system';
 import { Advice } from './Advice';
@@ -14,10 +14,12 @@ const BASE = 'chart';
 
 /**
  * A double-click means its first half. The screen changes in between, and the second half would press
- * whatever stands there by then: “Sign now”, a reason, or another medicine.
+ * whatever stands there by then: a reason, or another medicine.
+ * The button that signs looks at the time instead. Quick clicks count on and on, and would never sign.
  */
 function onlyTheFirst(e: MouseEvent) {
   if (e.detail < 2) return;
+  if (e.target instanceof Element && e.target.closest('[data-own-time]')) return;
   e.preventDefault();
   e.stopPropagation();
 }
@@ -63,14 +65,7 @@ export function RecordScreen({ system }: { system: RecordSystem }) {
                   open={cardsIn(checks).length}
                   system={system}
                 />
-                <Advice
-                  key={`advice ${p.id}`}
-                  cards={cardsIn(checks)}
-                  missing={missingIn(checks)}
-                  unreadable={unreadableIn(checks)}
-                  desk={desk}
-                  system={system}
-                />
+                <Advice key={`advice ${p.id}`} desk={desk} system={system} />
               </div>
             )}
           </TabPanel>

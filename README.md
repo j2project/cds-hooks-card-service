@@ -20,7 +20,7 @@ Advice in a health record comes too late, too often, or without a reason. People
 
 ![An order is being signed. Half a second later there is either one card with a reason and two equal answers, or nothing at all.](docs/images/architecture.svg)
 
-When a chart opens and when an order is signed, the record system asks three small services, one for each rule. The answer is a card beside the order, or nothing. The card says why it’s there. Keeping the order takes one tap on a reason, taking it back can be undone, and both buttons have the same weight. Nothing ever stops the signature, not even a critical card.
+When a chart opens and when an order is signed, the record system asks three small services, one for each rule. The answer is a card beside the order, or nothing. The card says why it’s there. Keeping the order takes one tap on a reason, taking it back can be undone, and both buttons have the same weight. Nothing ever stops the signature, not even a critical card. Only a press in the first half second after a card appears doesn’t count, because nobody could have seen the card by then.
 
 It says what it doesn’t know. When a check didn’t answer in time, a quiet line names it. When a medicine has no code the service knows, the card says “Not checked” instead of staying silent, because silence would look like “all fine”.
 
@@ -44,9 +44,9 @@ And it shows its own price: how many cards people get for 100 orders, and how of
 | Being honest about gaps | “Not checked” and “Advice wasn’t available” are designed as carefully as the warning. See `service/rules/` and `src/desk.ts` |
 | Working from a health standard | CDS Hooks 2.0.1 with FHIR R4, RxNorm and LOINC. The [specification](docs/technical-specification.md) says which part is where, and what was left out on purpose |
 | Trying it with somebody else’s software | The public CDS Hooks test page found, called and showed the service. What came out of it is in [section 7](docs/technical-specification.md#7-what-we-tried-before-anything-else-and-what-we-found) |
-| Checking who asks | Signed requests, each one valid once and for one address. See `service/sender.ts` and the [threat model](docs/threat-model.md) |
+| Checking who asks | Signed requests, each one valid once and for one address only. See `service/sender.ts` and the [threat model](docs/threat-model.md) |
 | One set of rules, two places | The same handler runs in the page and in Node. `test/boundaries.test.ts` keeps the service apart from the demo |
-| Learning from mistakes | [What was wrong while it was built](docs/defects.md), and the test that would catch it now |
+| Learning from mistakes | [What was wrong while it was built](docs/defects.md), what an AI reviewer found, and the test that would catch it now |
 
 ## Run it
 
@@ -70,7 +70,7 @@ npm run dev
 - An empty answer means that a rule didn’t apply. It doesn’t mean that an order is safe.
 - Plain code finds the matches. No AI model is running.
 - Online, the service runs in your own tab. There is no network between the two sides. The tests run it over HTTP.
-- Nothing is saved. Reloading the page starts again.
+- Only the light or dark theme is kept. Reloading the page starts everything else again.
 - Automated accessibility checks pass, but nobody has gone through it with a screen reader yet.
 
 ## Related work

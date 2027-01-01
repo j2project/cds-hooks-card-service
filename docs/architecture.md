@@ -10,7 +10,7 @@ A small service that a record system asks at two moments, and a simulator that p
 
 | # | Quality | Target | Measured by | State |
 |---|---|---|---|---|
-| Q1 | Speed | 95 of 100 answers within 100 ms, for each of the three services. The standard’s guide for a whole call is 500 ms | `clinic.test.ts`, 500 requests for each service | Measured, 2026-12-31: 95 of 100 within 3 ms on a laptop. Checked on every push |
+| Q1 | Speed | 95 of 100 answers within 100 ms, for each of the three services. The standard’s guide for a whole call is 500 ms | `clinic.test.ts`, 500 requests for each service | Measured, 2026-12-31: 95 of 100 within a few milliseconds on a laptop. Checked on every push |
 | Q2 | Never in the way | 0 orders that can’t be signed, with the service slow, broken or gone | `flow.spec.ts`, with four kinds of failure and after a critical card | Measured, 2026-12-31: 0. Checked on every push |
 | Q3 | The count is right | The panel shows the same number of cards for 200 made-up orders as a count by hand. It says nothing about real clinics | `clinic.test.ts` counts again with the service, and a second time by medicine names, without the service’s code | Measured, 2026-12-31: 62 cards both ways, or 31 for 100 orders. Checked on every push |
 | Q4 | No data left behind | 0 pieces of patient data in the log, in all tests | `clinic.test.ts` searches the log of 200 orders and six charts for more than 250 names, codes and dates from the records | Measured, 2026-12-31: 0. Checked on every push |
@@ -71,13 +71,13 @@ flowchart TB
 | Box | File | Job | May use |
 |---|---|---|---|
 | Simulator screens | `src/main.tsx`, `src/App.tsx`, `src/screens/`, `src/system/` | Chart, order, cards, numbers, traffic. They show, and decide nothing | Simulator logic, the numbers of the count |
-| Simulator logic | `src/record-system.ts`, `src/desk.ts` | One order from “being written” to “signed”. Which answers belong to an older order, and what is announced | Hook client |
+| Simulator logic | `src/record-system.ts`, `src/desk.ts` | One order from “being written” to “signed”. Which answers belong to an older order, which press came too early to count, and what is announced | Hook client |
 | Count of 200 orders | `src/count.ts`, `scripts/count.mjs` | Sends 200 made-up orders through the service and reads its tally. Counts the cards that nobody answered. The result is kept in `src/data/figures.ts`, because counting on each visit took eleven seconds in a browser that was slowed down four times, about like an older phone | Hook client, Tally |
 | Hook client | `src/client.ts`, `src/answers.ts`, `src/records.ts`, `src/tab.ts`, `src/start.ts`, `src/behavior.ts` | Makes a key pair in the tab, collects the records a service asks for, signs, waits 500 ms, checks the cards that come back. The demo control changes the way to the service, never the service | Made-up patients, `jose`, Zod, Request handler (online) |
 | Made-up patients | `src/data/` | Six patients, 200 orders, made by `scripts/make-data.mjs` | Nothing |
 | Node server | `service/node.ts` | Turns HTTP into `Request` and back. Limits on size and time. `npm run serve` starts it on this computer | Request handler |
 | Request handler | `service/handler.ts` | From `Request` to `Response`: addresses, listed browsers, answer codes, order of the checks | Sender check, Shape check, Three rules, Tally |
-| Sender check | `service/sender.ts` | The signature, the sender’s key from the settings, the end time. Remembers each `jti` until it ends | `jose` |
+| Sender check | `service/sender.ts` | The signature, the sender’s key from the settings, the end time. One receiver only. Remembers each `jti` until it ends | `jose` |
 | Shape check | `service/shape.ts` | Request and feedback, records of one patient only | Zod |
 | Three rules | `service/rules/` | One file and one service for each rule: when, card, source, reasons for no. No network, no clock | Ingredient table |
 | Ingredient table | `service/ingredients.ts` | Product codes and their ingredients, with source and date | Nothing |
@@ -178,10 +178,11 @@ sequenceDiagram
 | Nothing to say | 200 and an empty list | Nothing. The order is signed right away | R2 |
 | The entry for the records is missing, holds an error or is only a first page | 412, from this service only | “Advice wasn’t available: Recorded allergy”. The other service still answers | R7, R14 |
 | The entry is there and says `null` | 200. Nothing on file is an answer | Nothing | R7 |
-| An order without a code we know | 200 and an info card | “Not checked: no code we know” | R26 |
+| No code we know, on the order, a medicine, an allergy or every kidney test | 200 and an info card | “Not checked: no code we know” | R26 |
 | Records of two patients, or another kind of record | 400 | “Advice wasn’t available”, and an entry in the log | R6, R8 |
 | An unknown sender | 401 | The same | R3 |
 | A card in the wrong form | The client leaves it out | The other cards, and “One piece of advice couldn’t be shown” | R25 |
+| An answer to a card doesn’t arrive | No 200 | “Your answer didn’t reach the service”, beside the signed order. When the clinician has already gone on, nothing says so. A real version has to keep the answer and send it again | R17 |
 
 ## States
 
@@ -189,19 +190,19 @@ sequenceDiagram
 stateDiagram-v2
   %% view: states
   accTitle: What can happen to one card
-  accDescr: A card is shown. It is accepted, turned down with a reason, or it disappears because the order changed. An accepted suggestion takes the order back, and that can be undone until the clinician goes on to something else.
+  accDescr: A card is shown. It is accepted, turned down with a reason, or it disappears because the order changed. An accepted suggestion takes the order back, and that can be undone until the clinician goes on to something else. A card that was turned down is reported when the order is signed, and also when the clinician goes on without signing it.
   [*] --> Shown
   Shown --> Accepted: takes the suggestion
   Shown --> TurnedDown: gives a reason
   Shown --> Gone: the order changed
   Accepted --> Shown: undo
   Accepted --> Reported: the clinician goes on
-  TurnedDown --> Reported: the order is signed
+  TurnedDown --> Reported: the order is signed, or the clinician goes on
   Gone --> [*]
   Reported --> [*]
 ```
 
-A card that was turned down can be opened again while another card holds the order. Feedback goes out only when an answer can’t change anymore. A card that only tells something has no answer. A card that is ignored stays “shown” until the order is signed. The standard calls such a card “ignored” and sends no feedback for it. So the screens count it, not the service.
+A card that was turned down can be opened again while another card holds the order. Feedback goes out only when an answer can’t change anymore, and it holds the time of the answer. “Turned down” is `overridden` in the standard. That word is about the card: the person [dismissed it, with or without a reason](https://cds-hooks.hl7.org/#overridden-guidance). It doesn’t say that the order was signed, so it’s also sent when the order was changed or taken back after that. A card that only tells something has no answer. A card that is ignored stays “shown” until the order is signed. The standard calls such a card “ignored” and sends no feedback for it. So the screens count it, not the service. The last line of each card follows the order: signed, taken back, or still open. When the order is left, its cards go with it.
 
 ## Where it runs
 

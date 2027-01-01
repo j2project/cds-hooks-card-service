@@ -3,7 +3,7 @@ import { safeLink } from '../answers';
 import type { Card, Reason } from '../answers';
 import type { Missing } from '../client';
 import { canAnswer } from '../desk';
-import type { Answer, Checks, Shown } from '../desk';
+import type { Checks, Shown, Standing } from '../desk';
 import { unreadableWords, wordFor } from '../record-system';
 import type { RecordSystem } from '../record-system';
 import { Badge, Button, Note } from '../system';
@@ -16,11 +16,7 @@ const LOOK: Record<Card['indicator'], { tone: Tone; icon: IconName }> = {
 };
 
 export interface AnswerActions {
-  readonly answer: Answer | undefined;
-  /** The order isn’t signed or taken back yet, so the card can still be answered. */
-  readonly open: boolean;
-  /** This is the last card without an answer, so keeping the order signs it. */
-  readonly last: boolean;
+  readonly standing: Standing;
   readonly keep: (reason: Reason | null) => void;
   readonly takeBack: (suggestion: string) => void;
   readonly answerAgain: () => void;
@@ -77,39 +73,43 @@ export function AdviceCard({
 /** The pressed button goes away with its row. The focus moves to the text that comes next, never to a button. */
 const focusOn = (el: HTMLElement | null) => el?.focus({ preventScroll: true });
 
-function Answers({
-  card,
-  answer,
-  open,
-  last,
-  keep,
-  takeBack,
-  answerAgain,
-}: AnswerActions & { card: Card }) {
+const WITHOUT = {
+  signed: 'You signed without an answer to this card',
+  takenBack: 'No answer. The order was taken back',
+} as const;
+
+function Answers({ card, standing, keep, takeBack, answerAgain }: AnswerActions & { card: Card }) {
   const [asking, ask] = useState(false);
   const reasons = card.overrideReasons ?? [];
-  if (answer?.is === 'kept')
+  if (standing.is === 'kept')
     return (
       <div className="row">
         <Badge tone="person">
-          {answer.reason ? `Kept: ${answer.reason.display}` : 'You kept your order'}
+          {standing.reason ? `Kept: ${standing.reason.display}` : 'You kept your order'}
         </Badge>
-        {open && (
+        {standing.order === 'takenBack' && (
+          <span className="small muted">Then the order was taken back.</span>
+        )}
+        {standing.order === 'open' && (
           <Button
             key="again"
             variant="quiet"
             icon="undo"
             tip="Opens this card again, so you can answer it differently"
-            onClick={answerAgain}
+            onClick={() => {
+              ask(false);
+              answerAgain();
+            }}
           >
             Answer again
           </Button>
         )}
       </div>
     );
-  if (answer?.is === 'accepted') return <Badge tone="person">You took the order back</Badge>;
-  if (!open) return <Badge tone="plain">You signed without an answer to this card</Badge>;
+  if (standing.is === 'accepted') return <Badge tone="person">You took the order back</Badge>;
+  if (standing.is === 'unanswered') return <Badge tone="plain">{WITHOUT[standing.order]}</Badge>;
 
+  const { last } = standing;
   const done = last
     ? 'keeps your order and signs it'
     : 'keeps your order. The other card stays open';
@@ -120,15 +120,7 @@ function Answers({
           Why keep it? One tap{last ? ', and the order is signed' : ''}.
         </legend>
         {reasons.map((r) => (
-          <Button
-            key={r.code}
-            wide
-            tip={`Sends this reason back, ${done}`}
-            onClick={() => {
-              ask(false);
-              keep(r);
-            }}
-          >
+          <Button key={r.code} wide tip={`Sends this reason back, ${done}`} onClick={() => keep(r)}>
             {r.display}
           </Button>
         ))}

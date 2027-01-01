@@ -34,6 +34,7 @@ export function medicineRecord(chart: Chart, m: Order | Medicine, status: 'draft
 const allergyRecord = (chart: Chart, a: Allergy) => ({
   resourceType: 'AllergyIntolerance',
   id: a.id,
+  type: 'allergy',
   clinicalStatus: {
     coding: [{ system: `${TERMS}/allergyintolerance-clinical`, code: 'active' }],
   },

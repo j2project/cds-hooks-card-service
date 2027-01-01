@@ -12,6 +12,7 @@ The first release: a proof of concept on made-up data.
 - Signed requests: known senders only, each signature valid once, for one address and for five minutes at most.
 - A made-up record system with six charts: sign an order, keep it with a reason, take it back, undo.
 - A line that names each check that didn’t answer within half a second, and a card that names what couldn’t be compared.
+- Half a second to see a new card. A press that began before that doesn’t sign.
 - A demo control that makes the service slow, incomplete, unreachable or wrong.
 - A strip with the requests, the answers and the log.
 - The number of cards for 100 made-up orders, and how each rule was answered.
@@ -22,4 +23,5 @@ The first release: a proof of concept on made-up data.
 - The three rules are examples. No clinician has reviewed them.
 - The service knows ten products, and it doesn’t know groups of medicines.
 - Two new orders that are signed together aren’t compared with each other.
+- An AI reviewer checked the code and the screens before the release. No person from the field has.
 - Nobody has gone through it with a screen reader yet.

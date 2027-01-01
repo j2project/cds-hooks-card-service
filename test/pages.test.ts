@@ -19,7 +19,8 @@ describe('pages in a browser', () => {
       }),
     );
     expect(before.status).toBe(204);
-    expect(before.headers.get('access-control-allow-headers')).toContain('authorization');
+    expect(before.headers.get('access-control-allow-headers')).toBe('authorization, content-type');
+    expect(before.headers.get('access-control-allow-methods')).toBe('GET, POST');
     expect(before.headers.get('access-control-allow-origin')).toBe('https://page.example');
   });
 

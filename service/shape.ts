@@ -32,6 +32,7 @@ const MedicationRequest = z.object({
 });
 const AllergyIntolerance = z.object({
   resourceType: z.literal('AllergyIntolerance'),
+  type: z.string().optional(),
   clinicalStatus: Concept.optional(),
   verificationStatus: Concept.optional(),
   code: Concept.optional(),
@@ -43,7 +44,8 @@ const Observation = z.object({
   code: Concept,
   subject: Person,
   effectiveDateTime: FhirDate.optional(),
-  effectivePeriod: z.object({ start: FhirDate.optional(), end: FhirDate.optional() }).optional(),
+  effectiveInstant: FhirDate.optional(),
+  effectivePeriod: z.object({ start: FhirDate.optional() }).optional(),
 });
 const READ: readonly string[] = ['MedicationRequest', 'AllergyIntolerance', 'Observation'];
 

@@ -24,6 +24,8 @@ export function nameIn(concept: Concept | undefined, other?: string): string {
   const name = said.map((s) => plain(s ?? '')).find((s) => s !== '');
   return name ? `“${name}”` : 'without a name';
 }
+/** A status or a kind that this service doesn’t know. It’s repeated and never explained. */
+export const asItStands = (status: string): string => `“${plain(status)}”`;
 export const nameOfMedicine = (m: Medicine): string =>
   nameIn(m.medicationCodeableConcept, m.medicationReference?.display);
 

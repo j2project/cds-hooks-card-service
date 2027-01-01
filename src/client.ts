@@ -51,9 +51,11 @@ export interface Moment {
   readonly leaveOut?: string;
 }
 
-export type Report =
-  | { readonly card: string; readonly outcome: 'accepted'; readonly suggestion: string }
-  | { readonly card: string; readonly outcome: 'overridden'; readonly reason: Reason | null };
+/** `at` is the moment of the answer. The report may go out much later. */
+export type Report = { readonly card: string; readonly at: string } & (
+  | { readonly outcome: 'accepted'; readonly suggestion: string }
+  | { readonly outcome: 'overridden'; readonly reason: Reason | null }
+);
 
 export interface ClientSettings {
   /** The address of the service, without a slash at the end. */
@@ -205,20 +207,19 @@ export class Client {
     send: Send,
     seen: (e: Exchange) => void = () => undefined,
   ): Promise<boolean> {
-    const outcomeTimestamp = new Date().toISOString();
     const feedback = reports.map((r) =>
       r.outcome === 'accepted'
         ? {
             card: r.card,
             outcome: r.outcome,
             acceptedSuggestions: [{ id: r.suggestion }],
-            outcomeTimestamp,
+            outcomeTimestamp: r.at,
           }
         : {
             card: r.card,
             outcome: r.outcome,
             ...(r.reason ? { overrideReason: { reason: r.reason } } : {}),
-            outcomeTimestamp,
+            outcomeTimestamp: r.at,
           },
     );
     const title = this.services.find((s) => s.id === service)?.title ?? service;

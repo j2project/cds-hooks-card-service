@@ -4,7 +4,7 @@ import type { Card, Reason } from './answers';
 import type { Client, Exchange, Hook, Send } from './client';
 import type { Chart, Medicine } from './data/types';
 import * as desk from './desk';
-import type { Checks, Desk } from './desk';
+import type { Beside, Checks, Desk } from './desk';
 import type { Order } from './records';
 
 /** The made-up day in this record system. The charts and their dates belong to it. */
@@ -26,8 +26,25 @@ export interface State {
   readonly news: { readonly text: string };
 }
 
+/** About half a second goes by before a person can have seen that something new is there. */
+const TIME_TO_SEE = 500;
+
+export const LOST = 'Your answer didn’t reach the service. The order is signed all the same.';
+
 const WORD = { critical: 'Critical', warning: 'Warning', info: 'Info' } as const;
 export const wordFor = (card: Card): string => WORD[card.indicator];
+
+/** What came in since then: cards, checks that didn’t answer, and cards that couldn’t be read. */
+function newSince(before: Checks, next: Checks) {
+  const old = desk.cardsIn(before).map((s) => s.card.uuid);
+  const missed = desk.missingIn(before);
+  const cards = desk.cardsIn(next).filter((s) => !old.includes(s.card.uuid));
+  const missing = desk.missingIn(next).filter((m) => !missed.includes(m));
+  const unreadable = desk.unreadableIn(next) - desk.unreadableIn(before);
+  return { cards, missing, unreadable };
+}
+type News = ReturnType<typeof newSince>;
+const isAny = (n: News) => n.cards.length > 0 || n.missing.length > 0 || n.unreadable > 0;
 
 /** Plays the record system. The screens show its state and call its functions, and decide nothing. */
 export class RecordSystem {
@@ -41,6 +58,8 @@ export class RecordSystem {
   #deskTurn = 0;
   #trafficTurn = 0;
   #order: Order | null = null;
+  /** When the newest thing appeared beside the order. */
+  #newAt = -Infinity;
 
   constructor(client: Client, send: Send, charts: readonly Chart[], first: string) {
     this.#client = client;
@@ -57,7 +76,7 @@ export class RecordSystem {
       traffic: { hook: 'patient-view', exchanges: [] },
       news: { text: '' },
     };
-    this.open(first);
+    this.#openChart(first);
   }
 
   readonly state = (): State => this.#state;
@@ -84,8 +103,13 @@ export class RecordSystem {
     return { ...chart, medicines: [...chart.medicines, ...signed] };
   }
 
-  /** Opening a chart is the first of the two moments when the services are asked. */
+  /** The chart that is already open stays as it is, with its order. */
   open(patient: string) {
+    if (patient !== this.#state.patient) this.#openChart(patient);
+  }
+
+  /** Opening a chart is the first of the two moments when the services are asked. */
+  #openChart(patient: string) {
     this.#leaveOrder();
     this.#set({ patient });
     const chart = this.chart();
@@ -97,9 +121,11 @@ export class RecordSystem {
       withBehavior(this.#state.behavior, this.#send),
       (service, check) => {
         if (turn !== this.#chartTurn) return;
-        this.#set({ chart: { ...this.#state.chart, [service]: check } });
-        const [card] = desk.cardsIn({ [service]: check });
-        if (card) this.#say(`${wordFor(card.card)}: ${card.card.summary}.`);
+        const before = this.#state.chart;
+        const next = { ...before, [service]: check };
+        this.#set({ chart: next });
+        const news = newSince(before, next);
+        if (isAny(news)) this.#say(this.#inWords(news));
       },
       this.#watch('patient-view'),
     );
@@ -107,8 +133,10 @@ export class RecordSystem {
 
   setBehavior(behavior: Behavior) {
     if (behavior === this.#state.behavior) return;
+    // First, so that an answer to a card still goes the way the card came.
+    this.#leaveOrder();
     this.#set({ behavior });
-    this.open(this.#state.patient);
+    this.#openChart(this.#state.patient);
   }
 
   choose(product: string) {
@@ -117,11 +145,22 @@ export class RecordSystem {
     this.#set({ product });
   }
 
-  /** The second moment. The first press asks, and when something stands beside the order, the next one signs. */
-  sign() {
+  /**
+   * A press that began before a person could have seen what is new. It was meant for something else.
+   * This is the only thing that ever keeps a press from signing, and half a second later it’s over.
+   */
+  #tooSoon(pressed: number): boolean {
+    return pressed < this.#newAt + TIME_TO_SEE;
+  }
+
+  /**
+   * The second moment. The first press asks, and when something stands beside the order, the next one signs.
+   * `pressed` is when the press began.
+   */
+  sign(pressed = performance.now()) {
     const { desk: now, product, behavior } = this.#state;
     if (now.is === 'open') {
-      this.#change(desk.sign(now));
+      if (!this.#tooSoon(pressed)) this.#change(desk.sign(now));
       return;
     }
     if (now.is !== 'writing') return;
@@ -139,11 +178,13 @@ export class RecordSystem {
     );
   }
 
-  keep(card: string, reason: Reason | null) {
-    this.#change(desk.keep(this.#state.desk, card, reason));
+  keep(card: string, reason: Reason | null, pressed = performance.now()) {
+    const next = desk.keep(this.#state.desk, card, reason, new Date().toISOString());
+    if (next.is !== 'signed' || !this.#tooSoon(pressed)) this.#change(next);
   }
-  takeBack(card: string, suggestion: string) {
-    this.#change(desk.takeBack(this.#state.desk, card, suggestion));
+  takeBack(card: string, suggestion: string, pressed = performance.now()) {
+    if (this.#tooSoon(pressed)) return;
+    this.#change(desk.takeBack(this.#state.desk, card, suggestion, new Date().toISOString()));
   }
   undo() {
     this.#change(desk.undo(this.#state.desk));
@@ -161,7 +202,13 @@ export class RecordSystem {
     const before = this.#state.desk;
     if (next === before) return;
     this.#set({ desk: next });
-    this.#announce(before, next);
+    // While both checks are asked, nothing is shown yet. What came by then is new when the order opens.
+    if (next.is !== 'writing' && next.is !== 'asking') {
+      const old = before.is === 'writing' || before.is === 'asking' ? {} : before.checks;
+      const news = newSince(old, next.checks);
+      if (isAny(news)) this.#newAt = performance.now();
+      this.#announce(before, next, news);
+    }
     if (next.is === 'signed' && this.#order) {
       const { patient, signed } = this.#state;
       const medicine: Medicine = { ...this.#order, ordered: TODAY };
@@ -190,7 +237,10 @@ export class RecordSystem {
       const sent = await Promise.all(
         reports.map((r) => this.#client.report(r.service, r.reports, send, seen)),
       );
-      if (turn === this.#deskTurn) this.#set({ told: sent.every(Boolean) ? 'sent' : 'lost' });
+      if (turn !== this.#deskTurn) return;
+      const arrived = sent.every(Boolean);
+      this.#set({ told: arrived ? 'sent' : 'lost' });
+      if (!arrived) this.#say(LOST);
     };
     void all();
   }
@@ -216,27 +266,25 @@ export class RecordSystem {
     this.#set({ news: { text } });
   }
 
-  #announce(before: Desk, next: Desk) {
+  /** Everything that is new, in one go. Whoever listens hears the same as the others see. */
+  #inWords({ cards, missing, unreadable }: News): string {
+    return [
+      ...cards.map((s) => `${s.late ? 'Late. ' : ''}${wordFor(s.card)}: ${s.card.summary}.`),
+      ...(missing.length > 0
+        ? [`Advice wasn’t available: ${missing.map((m) => this.titleOf(m)).join(', ')}.`]
+        : []),
+      ...(unreadable > 0 ? [unreadableWords(unreadable)] : []),
+    ].join(' ');
+  }
+
+  #announce(before: Desk, next: Beside, news: News) {
     if (next.is === 'signed') this.#say('The order is signed.');
     else if (next.is === 'takenBack' && before.is === 'open')
       this.#say('The order is taken back. It wasn’t signed.');
     else if (next.is === 'open' && before.is === 'takenBack')
       this.#say('The order is back. It isn’t signed yet.');
-    else if (next.is === 'open' && (before.is === 'asking' || before.is === 'open')) {
-      const old = before.is === 'open' ? desk.cardsIn(before.checks).map((s) => s.card.uuid) : [];
-      const cards = desk.cardsIn(next.checks).filter((s) => !old.includes(s.card.uuid));
-      const missing = before.is === 'asking' ? desk.missingIn(next.checks) : [];
-      const words = [
-        ...cards.map((s) => `${s.late ? 'Late. ' : ''}${wordFor(s.card)}: ${s.card.summary}.`),
-        ...(missing.length > 0
-          ? [`Advice wasn’t available: ${missing.map((m) => this.titleOf(m)).join(', ')}.`]
-          : []),
-        ...(before.is === 'asking' && desk.unreadableIn(next.checks) > 0
-          ? [unreadableWords(desk.unreadableIn(next.checks))]
-          : []),
-      ];
-      if (words.length > 0) this.#say(`${words.join(' ')} The order can be signed.`);
-    }
+    else if (isAny(news))
+      this.#say(`${this.#inWords(news)}${next.is === 'open' ? ' The order can be signed.' : ''}`);
   }
 }
 

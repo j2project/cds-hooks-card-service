@@ -8,6 +8,9 @@ import { RecordSystem } from '../src/record-system';
 import { openTab } from '../src/tab';
 import type { Tab } from '../src/tab';
 
+/** The time outside of the tests. Only waiting for the service looks at it. */
+const outside = () => Number(process.hrtime.bigint() / 1_000_000n);
+
 /**
  * For tests of the simulator against the real service, in one process. Its clock is held still, so nothing here depends on
  * how fast this computer is: time passes only when a test says so.
@@ -15,18 +18,20 @@ import type { Tab } from '../src/tab';
 export function holdTheClock() {
   vi.setConfig({ testTimeout: 30_000 });
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] });
   });
   afterEach(() => {
     vi.useRealTimers();
   });
 }
 export const pass = (ms: number) => vi.advanceTimersByTime(ms);
+/** Long enough for a person to see what is new beside the order. A press before that doesn’t count. */
+export const see = () => pass(500);
 
 /** Lets signatures and answers finish, also on a busy computer. The clock moves only when a step is given. */
 export async function until(done: () => boolean, what: string, step = 0) {
-  const start = performance.now();
-  while (performance.now() - start < 10_000) {
+  const start = outside();
+  while (outside() - start < 10_000) {
     if (done()) return;
     if (step > 0) pass(step);
     await new Promise((ok) => setImmediate(ok));

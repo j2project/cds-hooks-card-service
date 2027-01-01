@@ -26,7 +26,10 @@ export async function stopClock(page: Page) {
   await page.clock.pauseAt(Date.now() + 5_000);
 }
 
-/** Presses Sign and waits for what comes of it: something beside the order, or a signed one. */
+/** Half a second on the stopped clock. Before that, a press doesn’t count, because nobody could have seen the card. */
+export const see = (page: Page) => page.clock.runFor(500);
+
+/** Presses Sign and waits for what comes of it: something beside the order, or a signed one. Then it takes a look. */
 export async function sign(page: Page, chart?: string, medicine?: string) {
   await stopClock(page);
   if (chart) await openChart(page, chart);
@@ -35,7 +38,19 @@ export async function sign(page: Page, chart?: string, medicine?: string) {
   await order(page)
     .getByText(/^Not signed yet|^Signed$/)
     .waitFor();
+  await see(page);
   await page.clock.resume();
+}
+
+/** Tomas R. gets amoxicillin, and then a second medicine with it. An allergy record names it too. Two cards. */
+export async function twoCards(page: Page) {
+  await sign(page, 'Tomas R.');
+  await button(page, 'Sign now').click();
+  await button(page, 'Write another order').click();
+  await page.getByRole('radio', { name: 'Amoxicillin 875' }).check();
+  await button(page, 'Sign').click();
+  await advice(page).getByRole('article').nth(1).waitFor();
+  await see(page);
 }
 
 /** The same with a service that takes three seconds. After 500 ms the order goes on alone. */
@@ -45,6 +60,7 @@ export async function signSlowly(page: Page) {
   await button(page, 'Sign').click();
   await page.clock.runFor(500);
   await button(page, 'Sign now').waitFor();
+  await see(page);
 }
 
 export const VIEWS: readonly View[] = [
@@ -77,6 +93,16 @@ export const VIEWS: readonly View[] = [
     },
   },
   { name: 'Critical card', path: '/', go: (p) => sign(p, 'Tomas R.') },
+  {
+    name: 'Two cards, one kept, order taken back',
+    path: '/',
+    go: async (p) => {
+      await twoCards(p);
+      await button(p, 'Keep my order').first().click();
+      await button(p, 'I know about it, and the benefit is greater').click();
+      await button(p, 'Take it back').click();
+    },
+  },
   { name: 'Not checked', path: '/', go: (p) => sign(p, 'Walter B.', 'Metformin ER') },
   { name: 'Signed with nothing to say', path: '/', go: (p) => sign(p, 'Noor S.') },
   {
@@ -86,6 +112,14 @@ export const VIEWS: readonly View[] = [
       await ready(p);
       await openChart(p, 'Hana K.');
       await p.getByRole('article', { name: /^Info: The newest kidney test/ }).waitFor();
+    },
+  },
+  {
+    name: 'No advice for the chart',
+    path: '/',
+    go: async (p) => {
+      await behave(p, 'Gone');
+      await p.getByText('The service can’t be reached.').waitFor();
     },
   },
   {
