@@ -2,6 +2,8 @@
 
 # CDS Hooks Card Service
 
+[![Check and publish](https://github.com/j2project/cds-hooks-card-service/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/j2project/cds-hooks-card-service/actions/workflows/check.yml)
+
 A clinician signs an order, and a small service may have one thing to say about it. The order waits half a second at most, and then it can be signed with or without advice.
 
 **[Try it](https://j2project.github.io/cds-hooks-card-service/)** · [Technical specification](docs/technical-specification.md) · [Architecture](docs/architecture.md) · [Threat model](docs/threat-model.md) · [Design decisions](docs/design-decisions.md) · [Release notes](docs/releases/0.1.0.md)
@@ -53,7 +55,7 @@ And it shows its own price: how many cards people get for 100 orders, and how of
 You need Node 22 or newer. There’s no account to create and no key to add.
 
 ```console
-npm install
+npm ci
 npm run dev
 ```
 
